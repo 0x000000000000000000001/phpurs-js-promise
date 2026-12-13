@@ -1,19 +1,6 @@
-/.*
-!/.gitignore
-!/.eslintrc.json
-!/.tidyrc.json
-!/.github/
-package-lock.json
-/bower_components/
-/node_modules/
-output/
-output.bak/
-/generated-docs/
+/output/
+/.spago/
+/.purmeta/
+/spago.lock
+/vendor/
 .DS_Store
-.spago
-output
-output.bak
-.psc-ide-port
-
-# Shared PHP editing conventions.
-!/.editorconfig

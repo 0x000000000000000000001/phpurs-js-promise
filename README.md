@@ -1,6 +1,6 @@
 # phpurs-js-promise
 
-> PHPurs checkout: see the [PHP library development guide](https://github.com/0x000000000000000000001/phpurs/blob/main/docs/libraries.md) for the TAST toolchain, FFI conventions and validation commands. Run `./bin/test` from this package with the PHP toolchain prepared.
+> PHPurs library: see the [PHP library development guide](https://github.com/0x000000000000000000001/phpurs/blob/main/docs/libraries.md) for FFI conventions and test commands. Run tests with `spago fetch && phpurs --spago-test --main Test.Main --output output --bundle && php output/Test.Main/main.mod.php`.
 
 [![Latest release](http://img.shields.io/github/release/purescript-contrib/purescript-js-promise.svg)](https://github.com/purescript-web/purescript-js-promise/releases)
 [![Build status](https://github.com/purescript-contrib/purescript-js-promise/workflows/CI/badge.svg?branch=master)](https://github.com/purescript-web/purescript-js-promise/actions?query=workflow%3ACI+branch%3Amaster)
