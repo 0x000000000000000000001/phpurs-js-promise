@@ -1,14 +1,17 @@
 <?php
+declare(strict_types=1);
 
-$exports['fromError'] = function ($a) {
+namespace Promise\Rejection;
+
+function fromError(mixed $a): mixed
+{
     return $a;
-};
+}
 
-$exports['_toError'] = function ($just, $nothing, $ref) {
+function _toError(callable $just, mixed $nothing, mixed $ref): mixed
+{
     if ($ref instanceof \Throwable) {
         return $just($ref);
     }
     return $nothing;
-};
-
-return $exports;
+}

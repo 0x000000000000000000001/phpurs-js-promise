@@ -1,20 +1,23 @@
 <?php
+declare(strict_types=1);
+
+namespace Promise\Internal;
 
 class PhpursPromise
 {
-    public $state = 'pending';
-    public $value;
-    public $reason;
-    public $handlers = [];
+    public string $state = 'pending';
+    public mixed $value = null;
+    public mixed $reason = null;
+    public array $handlers = [];
 
     // Keep short chains synchronous; yield through Revolt after this many tasks.
-    public static $fuel = 200;
+    public static int $fuel = 200;
 
-    public static function queueTask(callable $task)
+    public static function queueTask(callable $task): void
     {
         if (self::$fuel <= 0) {
             self::$fuel = 200;
-            if (class_exists('\\Revolt\\EventLoop')) {
+            if (\class_exists('\\Revolt\\EventLoop')) {
                 \Revolt\EventLoop::queue($task);
             } else {
                 $task();
@@ -25,7 +28,7 @@ class PhpursPromise
         }
     }
 
-    public function resolve($value)
+    public function resolve(mixed $value): void
     {
         if ($this->state !== 'pending') {
             return;
@@ -33,14 +36,14 @@ class PhpursPromise
         $this->state = 'fulfilled';
         $this->value = $value;
         foreach ($this->handlers as $handler) {
-            self::queueTask(function () use ($handler) {
+            self::queueTask(function () use ($handler): void {
                 ($handler->onFulfilled)($this->value);
             });
         }
         $this->handlers = [];
     }
 
-    public function reject($error)
+    public function reject(mixed $error): void
     {
         if ($this->state !== 'pending') {
             return;
@@ -48,27 +51,27 @@ class PhpursPromise
         $this->state = 'rejected';
         $this->reason = $error;
         foreach ($this->handlers as $handler) {
-            self::queueTask(function () use ($handler) {
+            self::queueTask(function () use ($handler): void {
                 ($handler->onRejected)($this->reason);
             });
         }
         $this->handlers = [];
     }
 
-    public function then($onFulfilled, $onRejected)
+    public function then(?callable $onFulfilled, ?callable $onRejected): self
     {
-        $nextPromise = new PhpursPromise();
+        $nextPromise = new self();
         $handler = (object) [
             'onFulfilled' => self::chainHandler($onFulfilled, $nextPromise, false),
             'onRejected' => self::chainHandler($onRejected, $nextPromise, true),
         ];
 
         if ($this->state === 'fulfilled') {
-            self::queueTask(function () use ($handler) {
+            self::queueTask(function () use ($handler): void {
                 ($handler->onFulfilled)($this->value);
             });
         } elseif ($this->state === 'rejected') {
-            self::queueTask(function () use ($handler) {
+            self::queueTask(function () use ($handler): void {
                 ($handler->onRejected)($this->reason);
             });
         } else {
@@ -77,11 +80,11 @@ class PhpursPromise
         return $nextPromise;
     }
 
-    private static function chainHandler($callback, $nextPromise, $isRejection)
+    private static function chainHandler(?callable $callback, self $nextPromise, bool $isRejection): \Closure
     {
-        return function ($value) use ($callback, $nextPromise, $isRejection) {
+        return static function (mixed $value) use ($callback, $nextPromise, $isRejection): void {
             try {
-                if (!$callback) {
+                if ($callback === null) {
                     if ($isRejection) {
                         $nextPromise->reject($value);
                     } else {
@@ -90,7 +93,7 @@ class PhpursPromise
                     return;
                 }
                 $result = $callback($value);
-                if ($result instanceof PhpursPromise) {
+                if ($result instanceof self) {
                     $result->then([$nextPromise, 'resolve'], [$nextPromise, 'reject']);
                 } else {
                     $nextPromise->resolve($result);
@@ -101,42 +104,63 @@ class PhpursPromise
         };
     }
 
-    public function catch($onRejected)
+    public function catch(?callable $onRejected): self
     {
         return $this->then(null, $onRejected);
     }
 
-    public function finally($onFinally)
+    public function finally(callable $onFinally): self
     {
         return $this->then(
-            function ($value) use ($onFinally) {
+            static function (mixed $value) use ($onFinally): mixed {
                 $result = $onFinally();
-                if ($result instanceof PhpursPromise) {
-                    return $result->then(function () use ($value) {
+                if ($result instanceof self) {
+                    return $result->then(static function () use ($value): mixed {
                         return $value;
                     }, null);
                 }
                 return $value;
             },
-            function ($error) use ($onFinally) {
+            static function (mixed $error) use ($onFinally): mixed {
                 $result = $onFinally();
-                if ($result instanceof PhpursPromise) {
-                    return $result->then(function () use ($error) {
-                        throw $error;
+                if ($result instanceof self) {
+                    return $result->then(static function () use ($error): mixed {
+                        if ($error instanceof \Throwable) {
+                            throw $error;
+                        }
+                        return reject($error);
                     }, null);
                 }
-                throw $error;
+                if ($error instanceof \Throwable) {
+                    throw $error;
+                }
+                return reject($error);
             },
         );
     }
 }
 
-$exports['new'] = function ($k) {
+if (
+    PhpursPromise::class !== 'PhpursPromise' &&
+    !\class_exists('\\PhpursPromise', false)
+) {
+    \class_alias(PhpursPromise::class, 'PhpursPromise');
+}
+if (
+    PhpursPromise::class !== 'Promise\\Internal\\PhpursPromise' &&
+    !\class_exists('\\Promise\\Internal\\PhpursPromise', false)
+) {
+    \class_alias(PhpursPromise::class, 'Promise\\Internal\\PhpursPromise');
+}
+
+#[\PhpursExport('new')]
+function newPromise(callable $k): PhpursPromise
+{
     $promise = new PhpursPromise();
-    $resolve = function ($value) use ($promise) {
+    $resolve = static function (mixed $value) use ($promise): void {
         $promise->resolve($value);
     };
-    $reject = function ($error) use ($promise) {
+    $reject = static function (mixed $error) use ($promise): void {
         $promise->reject($error);
     };
     try {
@@ -145,37 +169,46 @@ $exports['new'] = function ($k) {
         $promise->reject($error);
     }
     return $promise;
-};
+}
 
-$exports['then_'] = function ($k, $promise) {
+function then_(callable $k, object $promise): mixed
+{
     return $promise->then($k, null);
-};
+}
 
-$exports['thenOrCatch'] = function ($k, $c, $promise) {
+function thenOrCatch(callable $k, callable $c, object $promise): mixed
+{
     return $promise->then($k, $c);
-};
+}
 
-$exports['catch'] = function ($c, $promise) {
+#[\PhpursExport('catch')]
+function catchPromise(callable $c, PhpursPromise $promise): PhpursPromise
+{
     return $promise->catch($c);
-};
+}
 
-$exports['finally'] = function ($k, $promise) {
+#[\PhpursExport('finally')]
+function finallyPromise(callable $k, PhpursPromise $promise): PhpursPromise
+{
     return $promise->finally($k);
-};
+}
 
-$exports['resolve'] = function ($a) {
+function resolve(mixed $a): PhpursPromise
+{
     $promise = new PhpursPromise();
     $promise->resolve($a);
     return $promise;
-};
+}
 
-$exports['reject'] = function ($error) {
+function reject(mixed $error): PhpursPromise
+{
     $promise = new PhpursPromise();
     $promise->reject($error);
     return $promise;
-};
+}
 
-$exports['all'] = function ($promises) {
+function all(array $promises): PhpursPromise
+{
     $promise = new PhpursPromise();
     if (\count($promises) === 0) {
         $promise->resolve([]);
@@ -185,34 +218,34 @@ $exports['all'] = function ($promises) {
     $remaining = \count($promises);
     foreach ($promises as $index => $inputPromise) {
         $inputPromise->then(
-            function ($value) use (&$results, &$remaining, $index, $promise) {
+            static function (mixed $value) use (&$results, &$remaining, $index, $promise): void {
                 $results[$index] = $value;
                 $remaining--;
                 if ($remaining === 0) {
                     \ksort($results);
-                    $promise->resolve(array_values($results));
+                    $promise->resolve(\array_values($results));
                 }
             },
-            function ($error) use ($promise) {
+            static function (mixed $error) use ($promise): void {
                 $promise->reject($error);
             },
         );
     }
     return $promise;
-};
+}
 
-$exports['race'] = function ($promises) {
+function race(array $promises): PhpursPromise
+{
     $promise = new PhpursPromise();
     foreach ($promises as $inputPromise) {
         $inputPromise->then(
-            function ($value) use ($promise) {
+            static function (mixed $value) use ($promise): void {
                 $promise->resolve($value);
             },
-            function ($error) use ($promise) {
+            static function (mixed $error) use ($promise): void {
                 $promise->reject($error);
             },
         );
     }
     return $promise;
-};
-return $exports;
+}
